@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Déclaration des heures</title>
-
 <style>
 /* VOICE: administratif, net, rapide à remplir
    IDEA: la feuille officielle elle-même, remplie en direct à côté du formulaire
@@ -19,7 +18,7 @@ header{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;gap:8px 20px;a
 h1{font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0;font-weight:800}
 h1 small{display:block;font-size:14px;font-weight:400;color:var(--mute);margin-top:6px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:24px;padding:14px max(4vw,16px) 40px;max-width:1360px;margin:auto}
-@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.side{order:-1}}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.side{position:static}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
 .card h2{font-size:17px;margin:0 0 12px;font-weight:800}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
@@ -106,8 +105,8 @@ button.del{padding:0;font-size:20px;color:var(--mute)}
       <button class="main" id="prep">1 · Télécharger le PDF pour l'envoi</button>
       <a class="btn" id="send" href="#" target="_blank" rel="noopener">2 · Ouvrir l'e-mail prêt à envoyer</a>
     </div>
-    <p class="note andhide">Le PDF ne peut pas être joint automatiquement : dans l'e-mail qui s'ouvre, ajoutez en pièce jointe le fichier <b id="fn"></b> depuis vos Téléchargements, puis envoyez.</p>
-    <p class="note andhide">Si aucune messagerie ne s'ouvre (webmail académique), copiez l'adresse et le message :</p>
+    <p class="note web">Le PDF ne peut pas être joint automatiquement : dans l'e-mail qui s'ouvre, ajoutez en pièce jointe le fichier <b id="fn"></b> depuis vos Téléchargements, puis envoyez.</p>
+    <p class="note">Si aucune messagerie ne s'ouvre (webmail académique), copiez l'adresse et le message :</p>
     <div class="bar">
       <button id="cpDest">Copier l'adresse</button>
       <button id="cpSubj">Copier l'objet</button>
@@ -289,12 +288,11 @@ async function build(){
 }
 const fname=()=>{const n=(state.nom||"declaration").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9-]+/g,"_");return "Declaration_heures_"+n+"_"+(state.mois||"")+".pdf"};
 let dl=null;
-const AND=window.Android||null;
-const toB64=u8=>{let s='';for(let i=0;i<u8.length;i+=32768)s+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(s)};
+const toB64=u=>{let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 async function savePdf(out){
   out.textContent="Génération…";
   try{const bytes=await build();
-    if(AND){const ok=AND.savePdf(toB64(bytes),fname());out.textContent=ok?"PDF enregistré dans Téléchargements/Declarations : "+fname():"Échec de l'enregistrement.";return ok}
+    if(window.Android){const ok=Android.savePdf(toB64(bytes),fname());out.textContent=ok?"PDF enregistré dans Téléchargements/Declarations : "+fname():"Échec de l'enregistrement.";return !!ok}
     if(!dl){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));a.download=fname();document.body.appendChild(a);a.click();a.remove();out.textContent="PDF généré : "+fname();return true}
     await dl.save({filename:fname(),data:new Blob([bytes])});out.textContent="PDF enregistré : "+fname();return true;
   }catch(e){out.textContent=e&&e.code==="declined"?"Téléchargement annulé.":"Impossible d'enregistrer le PDF ("+(e&&(e.code||e.message)||"erreur")+").";return false}
@@ -312,17 +310,19 @@ function updSend(){
 $("dest").value=state.dest||"";
 $("dest").addEventListener("input",()=>{state.dest=$("dest").value.trim();save();updSend()});
 $("prep").onclick=()=>savePdf($("msg2"));
-if(AND){
-  $("prep").textContent="Envoyer par e-mail (PDF joint)";$("send").style.display="none";
-  document.querySelectorAll(".andhide").forEach(e=>e.style.display="none");
-  $("prep").onclick=async()=>{$("msg2").textContent="Préparation…";try{const bytes=await build();
-    const ok=AND.sendPdf(toB64(bytes),fname(),state.dest||"",subj(),body());
-    $("msg2").textContent=ok?"Choisissez votre messagerie : le PDF est déjà joint.":"Impossible de préparer l'envoi."}catch(e){$("msg2").textContent="Erreur : "+(e.message||e)}};
+if(window.Android){
+  $("prep").textContent="Envoyer par e-mail (PDF joint)";
+  $("send").style.display="none";
+  document.querySelectorAll(".note.web").forEach(e=>e.style.display="none");
+  $("prep").onclick=async()=>{$("msg2").textContent="Préparation…";
+    try{const bytes=await build();const ok=Android.sendMail(toB64(bytes),fname(),state.dest||"",subj(),body());
+      $("msg2").textContent=ok?"Choisissez votre messagerie : le PDF est déjà en pièce jointe.":"Envoi impossible.";}
+    catch(e){$("msg2").textContent="Erreur : "+(e.message||e)}};
 }
-const copy=async(txt,lab)=>{if(AND){AND.copy(txt);$("msg2").textContent=lab+(lab==="Adresse"?" copiée.":" copié.");return}try{await navigator.clipboard.writeText(txt);$("msg2").textContent=lab+(lab==="Adresse"?" copiée.":" copié.")}catch(e){$("msg2").textContent="Copie impossible ici : sélectionnez le texte manuellement."}};
-$("cpDest").onclick=()=>copy(state.dest||"","Adresse");
-$("cpSubj").onclick=()=>copy(subj(),"Objet");
-$("cpBody").onclick=()=>copy(body(),"Message");
+const copy=async(txt,lab)=>{if(window.Android){Android.copy(txt);$("msg2").textContent=lab+".";return}try{await navigator.clipboard.writeText(txt);$("msg2").textContent=lab+(lab==="Adresse"?" copiée.":" copié.")}catch(e){$("msg2").textContent="Copie impossible ici : sélectionnez le texte manuellement."}};
+$("cpDest").onclick=()=>copy(state.dest||"","Adresse copiée");
+$("cpSubj").onclick=()=>copy(subj(),"Objet copié");
+$("cpBody").onclick=()=>copy(body(),"Message copié");
 (async()=>{try{if(window.claude&&claude.use)dl=await claude.use("downloads")}catch(e){}})();
 (async()=>{try{const d=await PDFLib.PDFDocument.create();font=await d.embedFont(PDFLib.StandardFonts.Helvetica);preview()}catch(e){}})();
 

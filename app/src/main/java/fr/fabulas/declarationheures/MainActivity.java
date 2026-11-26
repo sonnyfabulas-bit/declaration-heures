@@ -3,7 +3,6 @@ package fr.fabulas.declarationheures;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -14,7 +13,6 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,7 +23,6 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
-    private static final String DIR = "Declarations";
     private WebView web;
 
     @Override
@@ -37,65 +34,68 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         web.setWebViewClient(new WebViewClient());
-        web.setWebChromeClient(new WebChromeClient());
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
-        if (b != null) web.restoreState(b); else web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl("file:///android_asset/index.html");
     }
 
-    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
-
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
 
     private Uri writePdf(String b64, String name) throws Exception {
         byte[] data = Base64.decode(b64, Base64.DEFAULT);
-        ContentResolver cr = getContentResolver();
         if (Build.VERSION.SDK_INT >= 29) {
-            String rel = Environment.DIRECTORY_DOWNLOADS + "/" + DIR;
-            // remplace un fichier existant du même nom
-            try { cr.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
-                new String[]{name, rel + "%"}); } catch (Exception ignored) { }
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, rel);
-            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            try (OutputStream os = cr.openOutputStream(uri)) { os.write(data); }
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Declarations");
+            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new Exception("MediaStore");
+            try (OutputStream o = getContentResolver().openOutputStream(uri)) { o.write(data); }
             return uri;
         } else {
-            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DIR);
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Declarations");
             dir.mkdirs();
             File f = new File(dir, name);
-            try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.MediaColumns.DATA, f.getAbsolutePath());
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            Uri uri = cr.insert(MediaStore.Files.getContentUri("external"), v);
-            return uri != null ? uri : Uri.fromFile(f);
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
+            // Copie privée partageable pour l'e-mail (Android 7-9)
+            File share = new File(getExternalCacheDir(), name);
+            try (FileOutputStream o = new FileOutputStream(share)) { o.write(data); }
+            return Uri.fromFile(share);
         }
     }
 
-    private void toast(final String m) { runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show()); }
+    private void toast(final String m) {
+        runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+    }
 
     class Bridge {
         @JavascriptInterface
         public boolean savePdf(String b64, String name) {
             try {
                 Uri uri = writePdf(b64, name);
-                toast("PDF enregistré : Téléchargements/" + DIR);
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(uri, "application/pdf");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                try { startActivity(i); } catch (Exception ignored) { }
+                toast("PDF enregistré dans Téléchargements/Declarations");
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(uri, "application/pdf");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (Build.VERSION.SDK_INT >= 29) startActivity(i);
+                } catch (Exception ignored) { }
                 return true;
-            } catch (Exception e) { toast("Erreur : " + e.getMessage()); return false; }
+            } catch (Exception e) {
+                toast("Erreur : " + e.getMessage());
+                return false;
+            }
         }
 
         @JavascriptInterface
-        public boolean sendPdf(String b64, String name, String to, String subject, String body) {
+        public boolean sendMail(String b64, String name, String to, String subject, String body) {
             try {
+                if (Build.VERSION.SDK_INT < 29) {
+                    android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+                }
                 Uri uri = writePdf(b64, name);
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("application/pdf");
@@ -109,14 +109,17 @@ public class MainActivity extends Activity {
                 c.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(c);
                 return true;
-            } catch (Exception e) { toast("Erreur : " + e.getMessage()); return false; }
+            } catch (Exception e) {
+                toast("Erreur : " + e.getMessage());
+                return false;
+            }
         }
 
         @JavascriptInterface
-        public void copy(String t) {
+        public void copy(String text) {
             runOnUiThread(() -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("texte", t));
+                cm.setPrimaryClip(ClipData.newPlainText("texte", text));
             });
         }
     }
