@@ -29,7 +29,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
 .row{display:grid;grid-template-columns:28px 1.5fr 1.1fr 1.1fr 1.5fr 44px;gap:8px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:10px}
 .row .n{font-weight:800;color:var(--red);align-self:center;text-align:center}
 .row .d{font-size:13px;color:var(--mute);grid-column:2/-1;margin-top:-2px}
-@media(max-width:620px){.row{grid-template-columns:24px 1fr 1fr 44px}.row .c2{grid-column:2/4}.row .c4{grid-column:2/4}.row .del{grid-row:1;grid-column:4}}
+@media(max-width:620px){.row{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr) 44px}.row .n{grid-area:1/1}.row .c2{grid-area:1/2/2/4}.row .del{grid-area:1/4}.row .c3a{grid-area:2/1/3/3}.row .c3b{grid-area:2/3/3/5}.row .c4{grid-area:3/1/4/5}.row .d{grid-area:4/1/5/5}.row input[type=time]{padding:9px 6px}}
 button{font:600 15px "Public Sans",sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
 a.btn{display:inline-flex;align-items:center;font:800 15px "Public Sans",sans-serif;min-height:44px;border-radius:8px;padding:0 18px;background:var(--blue);color:#fff;text-decoration:none}
 button.main{background:var(--red);border-color:var(--red);color:#fff;font-weight:800;padding:0 20px}
@@ -217,8 +217,8 @@ function renderRows(){
   $("rows").innerHTML=state.rows.map((r,i)=>`<div class="row" data-i="${i}">
     <span class="n">${i+1}</span>
     <label class="c2">Date<input type="date" data-k="date" value="${esc(r.date)}"></label>
-    <label>Début<input type="time" step="300" data-k="debut" value="${esc(r.debut)}"></label>
-    <label>Fin<input type="time" step="300" data-k="fin" value="${esc(r.fin)}"></label>
+    <label class="c3a">Début<input type="time" step="300" data-k="debut" value="${esc(r.debut)}"></label>
+    <label class="c3b">Fin<input type="time" step="300" data-k="fin" value="${esc(r.fin)}"></label>
     <label class="c4">Classe ou groupe<input list="classes" data-k="classe" value="${esc(r.classe)}"></label>
     <button class="del" title="Supprimer" aria-label="Supprimer la séance ${i+1}">×</button>
     <span class="d">${dur(r)?"Durée : "+fmtH(dur(r)):""}</span></div>`).join("");
